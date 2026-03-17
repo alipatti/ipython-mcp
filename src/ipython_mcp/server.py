@@ -1,4 +1,5 @@
 import logging
+import textwrap
 from typing import Literal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -31,12 +32,20 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
     client.wait_for_ready()
     logging.info("Created kernel client")
 
-    client.execute("%load_ext autoreload\n%autoreload 2")
-    while True:
-        msg = client.get_iopub_msg()
-        if msg["msg_type"] == "status" and msg["content"]["execution_state"] == "idle":
-            break
+    _execute("%load_ext autoreload\n%autoreload 2", client)
     logging.info("Enabled autoreload")
+
+    _execute(
+        textwrap.dedent("""
+            %matplotlib inline
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib_inline.backend_inline as bi
+            bi.set_matplotlib_formats("png")
+            """),
+        client,
+    )
+    logging.info("Set matplotlib to output inline pngs")
 
     try:
         yield AppContext(manager=manager, client=client)
@@ -46,6 +55,27 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
 
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
+
+
+def _execute(code: str, client: BlockingKernelClient) -> list[ContentBlock]:
+    client.execute(code)
+
+    content: list[ContentBlock] = []
+    while True:
+        msg = client.get_iopub_msg()
+
+        msg_content = msg["content"]
+        msg_type = msg["msg_type"]
+
+        logging.debug(f"Received message:\n{pformat(msg_content)}")
+
+        if output := _parse_message(msg_type, msg_content):
+            content.append(output)
+
+        if msg_type == "status" and msg_content["execution_state"] == "idle":
+            break
+
+    return content
 
 
 def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
@@ -77,24 +107,7 @@ def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
 def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
     """Execute Python code in a persistent IPython kernel and return the output."""
     client = ctx.request_context.lifespan_context.client
-    client.execute(code)
-
-    content: list[ContentBlock] = []
-    while True:
-        msg = client.get_iopub_msg()
-
-        msg_content = msg["content"]
-        msg_type = msg["msg_type"]
-
-        logging.debug(f"Received message:\n{pformat(msg_content)}")
-
-        if output := _parse_message(msg_type, msg_content):
-            content.append(output)
-
-        if msg_type == "status" and msg_content["execution_state"] == "idle":
-            break
-
-    return CallToolResult(content=content)
+    return CallToolResult(content=_execute(code, client))
 
 
 @mcp.tool()

@@ -42,12 +42,16 @@ def test_execute_expression(ctx):
 
 def test_execute_print(ctx):
     result = execute('print("hello world")', ctx)
-    assert any("hello world" in block.text for block in result if isinstance(block, TextOutput))
+    assert any(
+        "hello world" in block.text for block in result if isinstance(block, TextOutput)
+    )
 
 
 def test_execute_error(ctx):
     result = execute("raise ValueError('oops')", ctx)
-    assert any(block.name == "ValueError" for block in result if isinstance(block, ErrorOutput))
+    assert any(
+        block.name == "ValueError" for block in result if isinstance(block, ErrorOutput)
+    )
 
 
 def test_execute_error_no_ansi(ctx):
@@ -170,7 +174,11 @@ def test_parse_message_image_preferred_over_text():
 def test_parse_message_error():
     result = _parse_message(
         "error",
-        {"ename": "ValueError", "evalue": "oops", "traceback": ["Traceback:", "ValueError: oops"]},
+        {
+            "ename": "ValueError",
+            "evalue": "oops",
+            "traceback": ["Traceback:", "ValueError: oops"],
+        },
     )
     assert isinstance(result, ErrorOutput)
     assert result.name == "ValueError"
@@ -186,3 +194,39 @@ def test_parse_message_unknown_returns_none():
 def test_parse_message_status_returns_none():
     result = _parse_message("status", {"execution_state": "idle"})
     assert result is None
+
+
+# --- matplotlib ---
+
+
+def make_plot():
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=72)
+    ax.plot([1, 2, 3], [4, 5, 6], color="steelblue", linewidth=2)
+    ax.set_title("Test Plot")
+    return fig
+
+
+def test_matplotlib_png_matches_ipython(ctx):
+    import base64
+    import inspect
+    import textwrap
+    from IPython.core.pylabtools import print_figure
+    import matplotlib.pyplot as plt
+
+    plt.switch_backend("agg")
+    direct_png = print_figure(make_plot(), "png")
+
+    fn_source = textwrap.dedent(inspect.getsource(make_plot))
+    ipy_code = fn_source + "\nmake_plot()\n"
+
+    result = execute(ipy_code, ctx)
+    image_output = next((b for b in result if isinstance(b, ImageOutput)), None)
+
+    assert image_output, "no image returned from ipython"
+
+
+    ipy_png = base64.b64decode(image_output.data)
+    assert len(ipy_png) > 0
+    assert direct_png == ipy_png, "image returned from ipython doesn't match"

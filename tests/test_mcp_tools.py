@@ -6,8 +6,7 @@ from mcp.types import ImageContent
 import pytest
 
 from ipython_mcp.server import (
-    ErrorOutput,
-    TextOutput,
+    IPythonError,
     _parse_message,
     app_lifespan,
     execute,
@@ -37,36 +36,35 @@ def ctx():
 
 def test_execute_expression(ctx):
     result = execute("1 + 1", ctx)
-    assert any("2" == block.text for block in result if isinstance(block, TextOutput))
+    assert "2" == result
 
 
 def test_execute_print(ctx):
     result = execute('print("hello world")', ctx)
-    assert any(
-        "hello world" in block.text for block in result if isinstance(block, TextOutput)
-    )
+    assert "hello world" in result
 
 
 def test_execute_error(ctx):
-    result = execute("raise ValueError('oops')", ctx)
-    assert any(
-        block.name == "ValueError" for block in result if isinstance(block, ErrorOutput)
-    )
+    with pytest.raises(IPythonError):
+        execute("raise ValueError('oops')", ctx)
 
 
-def test_execute_error_no_ansi(ctx):
-    result = execute("raise ValueError('oops')", ctx)
-    ansi = re.compile(r"\x1b\[[0-9;]*m")
-    for block in result:
-        if isinstance(block, ErrorOutput):
-            assert not ansi.search(block.name)
-            assert not ansi.search(block.value)
-            assert not ansi.search(block.traceback)
+def test_execute_error_with_trailing_code(ctx):
+    with pytest.raises(IPythonError):
+        execute("raise ValueError('oops')\nprint('after error')", ctx)
 
 
 def test_execute_multiline(ctx):
     result = execute("x = 5\ny = 3\nx + y", ctx)
-    assert any("8" == block.text for block in result if isinstance(block, TextOutput))
+    assert result == "8"
+
+
+def test_execute_multiple_outputs(ctx):
+    result = execute(
+        "from IPython.display import display\ndisplay('hello')\ndisplay('world')", ctx
+    )
+
+    assert result == "'world'"  # only the most recent (text/plain repr)
 
 
 # --- list_variables ---
@@ -129,73 +127,6 @@ def test_inspect_object_with_long_source(ctx):
     assert "from _pytest.warning_types import PytestDeprecationWarning" in result
 
 
-# --- _parse_message ---
-
-
-def test_parse_message_stream():
-    result = _parse_message("stream", {"text": "hello"})
-    assert isinstance(result, TextOutput)
-    assert result.text == "hello"
-
-
-def test_parse_message_execute_result_text():
-    result = _parse_message("execute_result", {"data": {"text/plain": "42"}})
-    assert isinstance(result, TextOutput)
-    assert result.text == "42"
-
-
-def test_parse_message_display_data_text():
-    result = _parse_message("display_data", {"data": {"text/plain": "hi"}})
-    assert isinstance(result, TextOutput)
-    assert result.text == "hi"
-
-
-def test_parse_message_image_png():
-    result = _parse_message("execute_result", {"data": {"image/png": "abc123"}})
-    assert isinstance(result, ImageContent)
-    assert result.mimeType == "image/png"
-    assert result.data == "abc123"
-
-
-def test_parse_message_image_jpeg():
-    result = _parse_message("display_data", {"data": {"image/jpeg": "jpegdata"}})
-    assert isinstance(result, ImageContent)
-    assert result.mimeType == "image/jpeg"
-
-
-def test_parse_message_image_preferred_over_text():
-    # image/png takes priority over text/plain
-    result = _parse_message(
-        "execute_result", {"data": {"image/png": "pngdata", "text/plain": "fig"}}
-    )
-    assert isinstance(result, ImageContent)
-
-
-def test_parse_message_error():
-    result = _parse_message(
-        "error",
-        {
-            "ename": "ValueError",
-            "evalue": "oops",
-            "traceback": ["Traceback:", "ValueError: oops"],
-        },
-    )
-    assert isinstance(result, ErrorOutput)
-    assert result.name == "ValueError"
-    assert result.value == "oops"
-    assert "ValueError" in result.traceback
-
-
-def test_parse_message_unknown_returns_none():
-    result = _parse_message("execute_input", {"code": "x = 1"})
-    assert result is None
-
-
-def test_parse_message_status_returns_none():
-    result = _parse_message("status", {"execution_state": "idle"})
-    assert result is None
-
-
 # --- matplotlib ---
 
 
@@ -222,10 +153,9 @@ def test_matplotlib_png_matches_ipython(ctx):
     ipy_code = fn_source + "\nmake_plot()\n"
 
     result = execute(ipy_code, ctx)
-    image_output = next((b for b in result if isinstance(b, ImageContent)), None)
 
-    assert image_output, "no image returned from ipython"
+    assert isinstance(result, ImageContent), "no image returned from ipython"
 
-    ipy_png = base64.b64decode(image_output.data)
+    ipy_png = base64.b64decode(result.data)
     assert len(ipy_png) > 0
     assert direct_png == ipy_png, "image returned from ipython doesn't match"

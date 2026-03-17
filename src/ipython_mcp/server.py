@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import ast
 import logging
 import os
@@ -9,15 +11,14 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from pprint import pformat
-from typing import Literal
+from typing import Literal, Self
 
 from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import KernelManager
-from mcp.server.fastmcp import Context, FastMCP, Image
+from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.session import ServerSession
 from mcp.types import ImageContent
-from pydantic import BaseModel
 
 # logging.basicConfig(level=logging.DEBUG)
 
@@ -28,17 +29,24 @@ class AppContext:
     client: BlockingKernelClient
 
 
-class TextOutput(BaseModel):
-    text: str
-
-
-class ErrorOutput(BaseModel):
+# CLAUDE: make it so this works properly
+class IPythonError(Exception):
     name: str
     value: str
     traceback: str
 
+    @classmethod
+    def from_content(cls, content: dict) -> IPythonError:
+        error = IPythonError()
 
-type IPythonOutput = TextOutput | ImageContent | ErrorOutput
+        error.name = content["ename"]
+        error.value = content["evalue"]
+        error.traceback = content["traceback"]
+
+        return error
+
+
+type IPythonOutput = str | ImageContent | None
 
 
 @asynccontextmanager
@@ -81,7 +89,7 @@ mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
 @mcp.tool()
-def execute(code: str, ctx: Context[ServerSession, AppContext]) -> list[IPythonOutput]:
+def execute(code: str, ctx: Context[ServerSession, AppContext]) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
     IPython cell magics are supported, e.g. %timeit.
@@ -94,8 +102,11 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> list[IPythonO
 def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
     """List all variables in the current kernel namespace."""
     client = ctx.request_context.lifespan_context.client
-    result: TextOutput = _execute("%who_ls", client)[0]  # type: ignore
-    return ast.literal_eval(result.text)
+
+    result = _execute("%who_ls", client)
+    assert isinstance(result, str)
+
+    return ast.literal_eval(result)
 
 
 @mcp.tool()
@@ -111,9 +122,10 @@ def inspect_object(
     client = ctx.request_context.lifespan_context.client
 
     magic = "%pinfo2" if include_source_code else "%pinfo"
-    result: TextOutput = _execute(f"{magic} {object_name}", client)[0]  # type: ignore
+    result = _execute(f"{magic} {object_name}", client)
+    assert isinstance(result, str)
 
-    return result.text
+    return result
 
 
 @mcp.tool()
@@ -123,10 +135,11 @@ def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
     return True
 
 
-def _execute(code: str, client: BlockingKernelClient) -> list[IPythonOutput]:
+def _execute(code: str, client: BlockingKernelClient) -> IPythonOutput:
     client.execute(code)
 
-    content: list[IPythonOutput] = []
+    content = None
+
     while True:
         msg = client.get_iopub_msg()
 
@@ -136,10 +149,13 @@ def _execute(code: str, client: BlockingKernelClient) -> list[IPythonOutput]:
         logging.debug(f"Received message:\n{pformat(msg_content)}")
 
         if output := _parse_message(msg_type, msg_content):
-            content.append(output)
+            content = output
 
         if msg_type == "status" and msg_content["execution_state"] == "idle":
             break
+
+    if isinstance(content, IPythonError):
+        raise content
 
     return content
 
@@ -147,7 +163,7 @@ def _execute(code: str, client: BlockingKernelClient) -> list[IPythonOutput]:
 def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
     """Convert a Jupyter iopub message into a structured output, or None to skip it."""
     if msg_type == "stream":
-        return TextOutput(text=content.get("text", ""))
+        return content.get("text")
 
     if msg_type in ("execute_result", "display_data"):
         data = content.get("data", {})
@@ -161,14 +177,10 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
                 )
 
         if text := data.get("text/plain"):
-            return TextOutput(text=text)
+            return text
 
     if msg_type == "error":
-        return ErrorOutput(
-            name=content["ename"],
-            value=content["evalue"],
-            traceback="\n".join(content["traceback"]),
-        )
+        return IPythonError.from_content(content)
 
     return None
 

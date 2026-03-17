@@ -49,6 +49,7 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
     try:
         yield AppContext(manager=manager, client=client)
+
     finally:
         client.stop_channels()
         manager.shutdown_kernel()
@@ -59,7 +60,9 @@ mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 @mcp.tool()
 def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
-    """Execute Python code in a persistent IPython kernel and return the output."""
+    """Execute Python code in a persistent IPython kernel and return the output.
+
+    IPython cell magics are supported, e.g. %timeit, %who, %pip install."""
     client = ctx.request_context.lifespan_context.client
     return CallToolResult(content=_execute(code, client))
 

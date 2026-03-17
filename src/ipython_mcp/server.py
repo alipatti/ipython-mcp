@@ -87,8 +87,8 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResul
 
 @mcp.tool()
 def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
-    """Reset the kernel namespace using the %reset magic."""
-    execute("%reset -f", ctx)
+    """Reset the kernel namespace (using the %reset magic) and garbage collect."""
+    execute("%reset -f\nimport gc\ngc.collect()", ctx)
     return True
 
 

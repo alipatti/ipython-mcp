@@ -1,4 +1,5 @@
 import logging
+from typing import Literal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -29,6 +30,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
     client.start_channels()
     client.wait_for_ready()
     logging.info("Created kernel client")
+
+    client.execute("%load_ext autoreload\n%autoreload 2")
+    while True:
+        msg = client.get_iopub_msg()
+        if msg["msg_type"] == "status" and msg["content"]["execution_state"] == "idle":
+            break
+    logging.info("Enabled autoreload")
 
     try:
         yield AppContext(manager=manager, client=client)
@@ -87,6 +95,13 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResul
             break
 
     return CallToolResult(content=content)
+
+
+@mcp.tool()
+def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
+    """Reset the kernel namespace using the %reset magic."""
+    execute("%reset -f", ctx)
+    return True
 
 
 def main() -> None:

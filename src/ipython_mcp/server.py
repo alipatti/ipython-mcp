@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from pprint import pformat
-from typing import Literal, Self
+from typing import Literal
 
 from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.kernelspec import KernelSpec
@@ -29,21 +29,13 @@ class AppContext:
     client: BlockingKernelClient
 
 
-# CLAUDE: make it so this works properly
 class IPythonError(Exception):
-    name: str
-    value: str
-    traceback: str
+    def __init__(self, name: str, value: str, traceback: list[str]) -> None:
+        super().__init__(f"{name}: {value}\n\n{"\n".join(traceback)}")
 
     @classmethod
     def from_content(cls, content: dict) -> IPythonError:
-        error = IPythonError()
-
-        error.name = content["ename"]
-        error.value = content["evalue"]
-        error.traceback = content["traceback"]
-
-        return error
+        return cls(content["ename"], content["evalue"], content["traceback"])
 
 
 type IPythonOutput = str | ImageContent | None
@@ -160,7 +152,7 @@ def _execute(code: str, client: BlockingKernelClient) -> IPythonOutput:
     return content
 
 
-def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
+def _parse_message(msg_type: str, content: dict) -> IPythonOutput | IPythonError:
     """Convert a Jupyter iopub message into a structured output, or None to skip it."""
     if msg_type == "stream":
         return content.get("text")

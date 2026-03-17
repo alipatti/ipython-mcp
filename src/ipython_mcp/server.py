@@ -89,15 +89,33 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResul
 
 @mcp.tool()
 def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
-    """List all variables in the current kernel namespace using the %who_ls magic."""
+    """List all variables in the current kernel namespace."""
     client = ctx.request_context.lifespan_context.client
     result: TextContent = _execute("%who_ls", client)[0]  # type: ignore
     return ast.literal_eval(result.text)
 
 
 @mcp.tool()
+def inspect_object(
+    object_name: str,
+    ctx: Context[ServerSession, AppContext],
+    include_source_code: bool = False,
+) -> str:
+    """Get the docstring, signature, and metadata of an object in the namespace.
+
+    Set ``include_source_code=True`` to also retrieve the full source code, if available
+    (equivalent to ``??obj``)."""
+    client = ctx.request_context.lifespan_context.client
+
+    magic = "%pinfo2" if include_source_code else "%pinfo"
+    result: TextContent = _execute(f"{magic} {object_name}", client)[0]  # type: ignore
+
+    return result.text
+
+
+@mcp.tool()
 def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
-    """Reset the kernel namespace (using the %reset magic) and garbage collect."""
+    """Reset the kernel namespace using the %reset magic."""
     execute("%reset -f\nimport gc\ngc.collect()", ctx)
     return True
 

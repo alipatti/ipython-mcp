@@ -4,7 +4,6 @@ import os
 import subprocess
 import shutil
 import tempfile
-import textwrap
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -69,29 +68,10 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
         client.wait_for_ready()
         logging.info("Created kernel client")
 
-        _execute(
-            "import IPython.core.page\nIPython.core.page.page = lambda data, start=0, screen_lines=0, pager_cmd=None: print(data)",
-            client,
-        )
-        logging.info("Disabled pagination")
-
-        _execute("%colors NoColor", client)
-        logging.info("Disabled coloring and syntax highlighting")
-
-        _execute("%load_ext autoreload\n%autoreload 2", client)
-        logging.info("Enabled autoreload")
-
-        _execute(
-            textwrap.dedent("""
-                %matplotlib inline
-                import matplotlib
-                matplotlib.use("Agg")
-                import matplotlib_inline.backend_inline as bi
-                bi.set_matplotlib_formats("png")
-            """),
-            client,
-        )
-        logging.info("Set matplotlib to output inline pngs")
+        startup_script = (Path(__file__).parent / "ipython_startup.py").read_text()
+        if _execute(startup_script, client):
+            raise RuntimeError("startup script had unexpected output")
+        logging.info("Configured ipython session")
 
         try:
             yield AppContext(manager=manager, client=client)

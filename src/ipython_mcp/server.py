@@ -40,18 +40,27 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
-def _extract_data(content: dict) -> TextContent | ImageContent | None:
-    """Extract the relevant data from the ``content`` field on the jupyter response.
+def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
+    """Convert a Jupyter iopub message into an MCP content block, or None to skip it."""
+    if msg_type == "stream":
+        return TextContent(type="text", text=content.get("text", ""))
 
-    Currently handles png images and plain text."""
-    data = content.get("data", {})
+    if msg_type in ("execute_result", "display_data"):
+        data = content.get("data", {})
 
-    for mimetype in "image/png", "image/jpeg":
-        if mimetype in data:
-            return ImageContent(type="image", data=data[mimetype], mimeType=mimetype)
+        for mimetype in ("image/png", "image/jpeg"):
+            if mimetype in data:
+                return ImageContent(
+                    type="image",
+                    data=data[mimetype],
+                    mimeType=mimetype,
+                )
 
-    if text := data.get("text/plain"):
-        return TextContent(type="text", text=text)
+        if text := data.get("text/plain"):
+            return TextContent(type="text", text=text)
+
+    if msg_type == "error":
+        return TextContent(type="text", text="\n".join(content["traceback"]))
 
     return None
 
@@ -71,16 +80,7 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResul
 
         logging.debug(f"Received message:\n{pformat(msg_content)}")
 
-        output = {
-            "stream": TextContent(type="text", text=msg_content.get("text", "")),
-            "execute_result": _extract_data(msg_content),
-            "display_data": _extract_data(msg_content),
-            "error": TextContent(type="text", text="\n".join(msg_content["traceback"]))
-            if msg_type == "error"
-            else None,
-        }.get(msg_type)
-
-        if output is not None:
+        if output := _parse_message(msg_type, msg_content):
             content.append(output)
 
         if msg_type == "status" and msg_content["execution_state"] == "idle":

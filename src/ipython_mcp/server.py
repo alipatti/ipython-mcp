@@ -1,10 +1,14 @@
+import base64
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pprint import pformat
 
 from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.manager import KernelManager
-import base64
+
+logging.basicConfig(level=logging.DEBUG)
 
 from mcp.server.fastmcp import Context, FastMCP, Image
 from mcp.server.session import ServerSession
@@ -20,10 +24,12 @@ class AppContext:
 async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
     manager: KernelManager = KernelManager()
     manager.start_kernel()
+    logging.info("Launched kernel")
 
     client = manager.client()
     client.start_channels()
     client.wait_for_ready()
+    logging.info("Created kernel client")
 
     try:
         yield AppContext(manager=manager, client=client)
@@ -59,6 +65,8 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> list[str | Im
 
         content = msg["content"]
         msg_type = msg["msg_type"]
+
+        logging.debug(f"Received message:\n{pformat(content)}")
 
         output = {
             "stream": content.get("text"),

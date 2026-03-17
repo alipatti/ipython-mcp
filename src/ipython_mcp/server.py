@@ -1,12 +1,17 @@
 import logging
+import os
+import sys
+import tempfile
 import textwrap
-from typing import Literal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from pprint import pformat
+from typing import Literal
 
 from jupyter_client.blocking.client import BlockingKernelClient
+from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import KernelManager
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.session import ServerSession
@@ -23,36 +28,48 @@ class AppContext:
 
 @asynccontextmanager
 async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
-    manager: KernelManager = KernelManager()
-    manager.start_kernel()
-    logging.info("Launched kernel")
+    python = _find_python()
+    logging.info(f"Using Python: {python}")
 
-    client = manager.client()
-    client.start_channels()
-    client.wait_for_ready()
-    logging.info("Created kernel client")
-
-    _execute("%load_ext autoreload\n%autoreload 2", client)
-    logging.info("Enabled autoreload")
-
-    _execute(
-        textwrap.dedent("""
-            %matplotlib inline
-            import matplotlib
-            matplotlib.use("Agg")
-            import matplotlib_inline.backend_inline as bi
-            bi.set_matplotlib_formats("png")
-            """),
-        client,
+    spec = KernelSpec(
+        argv=[python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+        display_name="ipython-mcp",
+        language="python",
     )
-    logging.info("Set matplotlib to output inline pngs")
 
-    try:
-        yield AppContext(manager=manager, client=client)
+    with tempfile.TemporaryDirectory() as ipython_dir:
+        manager: KernelManager = KernelManager()
+        manager._kernel_spec = spec
 
-    finally:
-        client.stop_channels()
-        manager.shutdown_kernel()
+        manager.start_kernel(env={**os.environ, "IPYTHONDIR": ipython_dir})
+        logging.info("Launched kernel")
+
+        client = manager.client()
+        client.start_channels()
+        client.wait_for_ready()
+        logging.info("Created kernel client")
+
+        _execute("%load_ext autoreload\n%autoreload 2", client)
+        logging.info("Enabled autoreload")
+
+        _execute(
+            textwrap.dedent("""
+                %matplotlib inline
+                import matplotlib
+                matplotlib.use("Agg")
+                import matplotlib_inline.backend_inline as bi
+                bi.set_matplotlib_formats("png")
+            """),
+            client,
+        )
+        logging.info("Set matplotlib to output inline pngs")
+
+        try:
+            yield AppContext(manager=manager, client=client)
+
+        finally:
+            client.stop_channels()
+            manager.shutdown_kernel()
 
 
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
@@ -118,3 +135,18 @@ def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
         return TextContent(type="text", text="\n".join(content["traceback"]))
 
     return None
+
+
+def _find_python() -> str:
+    if venv := os.environ.get("VIRTUAL_ENV"):
+        python = Path(venv) / "bin" / "python"
+
+        if python.exists():
+            return str(python)
+
+    local_venv = Path.cwd() / ".venv" / "bin" / "python"
+
+    if local_venv.exists():
+        return str(local_venv)
+
+    return sys.executable

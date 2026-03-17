@@ -51,10 +51,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
         client.wait_for_ready()
         logging.info("Created kernel client")
 
-        _execute("%config IPython.pager = 'cat'", client)
-        logging.info("Disabled pager")
+        _execute(
+            "import IPython.core.page\nIPython.core.page.page = lambda data, start=0, screen_lines=0, pager_cmd=None: print(data)",
+            client,
+        )
+        logging.info("Disabled pagination")
 
-        _execute("%config InteractiveShell.color_info = False\n%colors NoColor", client)
+        _execute("%colors NoColor", client)
         logging.info("Disabled coloring and syntax highlighting")
 
         _execute("%load_ext autoreload\n%autoreload 2", client)

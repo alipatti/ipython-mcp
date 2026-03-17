@@ -17,7 +17,7 @@ from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import KernelManager
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.session import ServerSession
-from mcp.types import CallToolResult, ContentBlock, ImageContent, TextContent
+from pydantic import BaseModel
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -26,6 +26,24 @@ logging.basicConfig(level=logging.DEBUG)
 class AppContext:
     manager: KernelManager
     client: BlockingKernelClient
+
+
+class TextOutput(BaseModel):
+    text: str
+
+
+class ImageOutput(BaseModel):
+    data: str
+    mime_type: str
+
+
+class ErrorOutput(BaseModel):
+    name: str
+    value: str
+    traceback: str
+
+
+type IPythonOutput = TextOutput | ImageOutput | ErrorOutput
 
 
 @asynccontextmanager
@@ -87,20 +105,20 @@ mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
 @mcp.tool()
-def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
+def execute(code: str, ctx: Context[ServerSession, AppContext]) -> list[IPythonOutput]:
     """Execute Python code in a persistent IPython kernel and return the output.
 
     IPython cell magics are supported, e.g. %timeit.
     See %quickref for a quickstart sheet."""
     client = ctx.request_context.lifespan_context.client
-    return CallToolResult(content=_execute(code, client))
+    return _execute(code, client)
 
 
 @mcp.tool()
 def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
     """List all variables in the current kernel namespace."""
     client = ctx.request_context.lifespan_context.client
-    result: TextContent = _execute("%who_ls", client)[0]  # type: ignore
+    result: TextOutput = _execute("%who_ls", client)[0]  # type: ignore
     return ast.literal_eval(result.text)
 
 
@@ -117,7 +135,7 @@ def inspect_object(
     client = ctx.request_context.lifespan_context.client
 
     magic = "%pinfo2" if include_source_code else "%pinfo"
-    result: TextContent = _execute(f"{magic} {object_name}", client)[0]  # type: ignore
+    result: TextOutput = _execute(f"{magic} {object_name}", client)[0]  # type: ignore
 
     return result.text
 
@@ -129,10 +147,10 @@ def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
     return True
 
 
-def _execute(code: str, client: BlockingKernelClient) -> list[ContentBlock]:
+def _execute(code: str, client: BlockingKernelClient) -> list[IPythonOutput]:
     client.execute(code)
 
-    content: list[ContentBlock] = []
+    content: list[IPythonOutput] = []
     while True:
         msg = client.get_iopub_msg()
 
@@ -150,27 +168,27 @@ def _execute(code: str, client: BlockingKernelClient) -> list[ContentBlock]:
     return content
 
 
-def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
-    """Convert a Jupyter iopub message into an MCP content block, or None to skip it."""
+def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
+    """Convert a Jupyter iopub message into a structured output, or None to skip it."""
     if msg_type == "stream":
-        return TextContent(type="text", text=content.get("text", ""))
+        return TextOutput(text=content.get("text", ""))
 
     if msg_type in ("execute_result", "display_data"):
         data = content.get("data", {})
 
-        for mimetype in ("image/png", "image/jpeg"):
-            if mimetype in data:
-                return ImageContent(
-                    type="image",
-                    data=data[mimetype],
-                    mimeType=mimetype,
-                )
+        for mime_type in ("image/png", "image/jpeg"):
+            if mime_type in data:
+                return ImageOutput(data=data[mime_type], mime_type=mime_type)
 
         if text := data.get("text/plain"):
-            return TextContent(type="text", text=text)
+            return TextOutput(text=text)
 
     if msg_type == "error":
-        return TextContent(type="text", text="\n".join(content["traceback"]))
+        return ErrorOutput(
+            name=content["ename"],
+            value=content["evalue"],
+            traceback="\n".join(content["traceback"]),
+        )
 
     return None
 

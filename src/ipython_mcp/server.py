@@ -1,3 +1,4 @@
+import ast
 import logging
 import os
 import subprocess
@@ -80,9 +81,18 @@ mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
     """Execute Python code in a persistent IPython kernel and return the output.
 
-    IPython cell magics are supported, e.g. %timeit, %who, %pip install."""
+    IPython cell magics are supported, e.g. %timeit.
+    See %quickref for a quickstart sheet."""
     client = ctx.request_context.lifespan_context.client
     return CallToolResult(content=_execute(code, client))
+
+
+@mcp.tool()
+def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
+    """List all variables in the current kernel namespace using the %who_ls magic."""
+    client = ctx.request_context.lifespan_context.client
+    result: TextContent = _execute("%who_ls", client)[0]  # type: ignore
+    return ast.literal_eval(result.text)
 
 
 @mcp.tool()

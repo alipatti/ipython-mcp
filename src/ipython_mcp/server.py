@@ -14,8 +14,9 @@ from typing import Literal
 from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import KernelManager
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp import Context, FastMCP, Image
 from mcp.server.session import ServerSession
+from mcp.types import ImageContent
 from pydantic import BaseModel
 
 # logging.basicConfig(level=logging.DEBUG)
@@ -31,18 +32,13 @@ class TextOutput(BaseModel):
     text: str
 
 
-class ImageOutput(BaseModel):
-    data: str
-    mime_type: str
-
-
 class ErrorOutput(BaseModel):
     name: str
     value: str
     traceback: str
 
 
-type IPythonOutput = TextOutput | ImageOutput | ErrorOutput
+type IPythonOutput = TextOutput | ImageContent | ErrorOutput
 
 
 @asynccontextmanager
@@ -158,7 +154,11 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
 
         for mime_type in ("image/png", "image/jpeg"):
             if mime_type in data:
-                return ImageOutput(data=data[mime_type], mime_type=mime_type)
+                return ImageContent(
+                    type="image",
+                    data=data[mime_type],
+                    mimeType=mime_type,
+                )
 
         if text := data.get("text/plain"):
             return TextOutput(text=text)

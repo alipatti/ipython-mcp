@@ -2,11 +2,11 @@ import asyncio
 import re
 from unittest.mock import MagicMock
 
+from mcp.types import ImageContent
 import pytest
 
 from ipython_mcp.server import (
     ErrorOutput,
-    ImageOutput,
     TextOutput,
     _parse_message,
     app_lifespan,
@@ -152,15 +152,15 @@ def test_parse_message_display_data_text():
 
 def test_parse_message_image_png():
     result = _parse_message("execute_result", {"data": {"image/png": "abc123"}})
-    assert isinstance(result, ImageOutput)
-    assert result.mime_type == "image/png"
+    assert isinstance(result, ImageContent)
+    assert result.mimeType == "image/png"
     assert result.data == "abc123"
 
 
 def test_parse_message_image_jpeg():
     result = _parse_message("display_data", {"data": {"image/jpeg": "jpegdata"}})
-    assert isinstance(result, ImageOutput)
-    assert result.mime_type == "image/jpeg"
+    assert isinstance(result, ImageContent)
+    assert result.mimeType == "image/jpeg"
 
 
 def test_parse_message_image_preferred_over_text():
@@ -168,7 +168,7 @@ def test_parse_message_image_preferred_over_text():
     result = _parse_message(
         "execute_result", {"data": {"image/png": "pngdata", "text/plain": "fig"}}
     )
-    assert isinstance(result, ImageOutput)
+    assert isinstance(result, ImageContent)
 
 
 def test_parse_message_error():
@@ -222,10 +222,9 @@ def test_matplotlib_png_matches_ipython(ctx):
     ipy_code = fn_source + "\nmake_plot()\n"
 
     result = execute(ipy_code, ctx)
-    image_output = next((b for b in result if isinstance(b, ImageOutput)), None)
+    image_output = next((b for b in result if isinstance(b, ImageContent)), None)
 
     assert image_output, "no image returned from ipython"
-
 
     ipy_png = base64.b64decode(image_output.data)
     assert len(ipy_png) > 0

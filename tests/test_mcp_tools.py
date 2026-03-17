@@ -1,4 +1,5 @@
 import asyncio
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -47,6 +48,16 @@ def test_execute_print(ctx):
 def test_execute_error(ctx):
     result = execute("raise ValueError('oops')", ctx)
     assert any(block.name == "ValueError" for block in result if isinstance(block, ErrorOutput))
+
+
+def test_execute_error_no_ansi(ctx):
+    result = execute("raise ValueError('oops')", ctx)
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    for block in result:
+        if isinstance(block, ErrorOutput):
+            assert not ansi.search(block.name)
+            assert not ansi.search(block.value)
+            assert not ansi.search(block.traceback)
 
 
 def test_execute_multiline(ctx):

@@ -57,6 +57,20 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
+@mcp.tool()
+def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
+    """Execute Python code in a persistent IPython kernel and return the output."""
+    client = ctx.request_context.lifespan_context.client
+    return CallToolResult(content=_execute(code, client))
+
+
+@mcp.tool()
+def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
+    """Reset the kernel namespace using the %reset magic."""
+    execute("%reset -f", ctx)
+    return True
+
+
 def _execute(code: str, client: BlockingKernelClient) -> list[ContentBlock]:
     client.execute(code)
 
@@ -101,21 +115,3 @@ def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
         return TextContent(type="text", text="\n".join(content["traceback"]))
 
     return None
-
-
-@mcp.tool()
-def execute(code: str, ctx: Context[ServerSession, AppContext]) -> CallToolResult:
-    """Execute Python code in a persistent IPython kernel and return the output."""
-    client = ctx.request_context.lifespan_context.client
-    return CallToolResult(content=_execute(code, client))
-
-
-@mcp.tool()
-def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
-    """Reset the kernel namespace using the %reset magic."""
-    execute("%reset -f", ctx)
-    return True
-
-
-def main() -> None:
-    mcp.run()

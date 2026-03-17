@@ -1,3 +1,3 @@
-from ipython_mcp.server import main
+from ipython_mcp import main
 
 main()

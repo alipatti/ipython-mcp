@@ -1,2 +1,5 @@
-def hello() -> str:
-    return "Hello from ipython-mcp!"
+from ipython_mcp.server import mcp
+
+
+def main():
+    mcp.run()

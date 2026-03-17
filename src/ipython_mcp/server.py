@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.manager import KernelManager
-from mcp.server.fastmcp import Context, FastMCP
+import base64
+
+from mcp.server.fastmcp import Context, FastMCP, Image
 from mcp.server.session import ServerSession
 
 
@@ -33,13 +35,25 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
+def _extract_data(content: dict) -> str | Image | None:
+    """Extract the relevant data from the ``content`` field on the jupyter response.
+
+    Currently handles png images and plain text."""
+    data = content.get("data", {})
+
+    if "image/png" in data:
+        return Image(data=base64.b64decode(data["image/png"]), format="png")
+
+    return data.get("text/plain")
+
+
 @mcp.tool()
-def execute(code: str, ctx: Context[ServerSession, AppContext]) -> str:
+def execute(code: str, ctx: Context[ServerSession, AppContext]) -> list[str | Image]:
     """Execute Python code in a persistent IPython kernel and return the output."""
     client = ctx.request_context.lifespan_context.client
     client.execute(code)
 
-    outputs = []
+    outputs: list[str | Image] = []
     while True:
         msg = client.get_iopub_msg()
 
@@ -48,7 +62,8 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> str:
 
         output = {
             "stream": content.get("text"),
-            "execute_result": content.get("data", {}).get("text/plain"),
+            "execute_result": _extract_data(content),
+            "display_data": _extract_data(content),
             "error": "\n".join(content["traceback"]) if msg_type == "error" else None,
         }.get(msg_type)
 
@@ -58,7 +73,7 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> str:
         if msg_type == "status" and content["execution_state"] == "idle":
             break
 
-    return "".join(outputs)
+    return outputs
 
 
 def main() -> None:

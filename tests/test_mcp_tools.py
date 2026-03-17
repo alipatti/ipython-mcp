@@ -139,6 +139,7 @@ def make_plot():
     return fig
 
 
+@pytest.mark.xfail
 def test_matplotlib_png_matches_ipython(ctx):
     import base64
     import inspect

@@ -31,7 +31,7 @@ class AppContext:
 
 class IPythonError(Exception):
     def __init__(self, name: str, value: str, traceback: list[str]) -> None:
-        super().__init__(f"{name}: {value}\n\n{"\n".join(traceback)}")
+        super().__init__(f"{name}: {value}\n\n{'\n'.join(traceback)}")
 
     @classmethod
     def from_content(cls, content: dict) -> IPythonError:
@@ -146,13 +146,13 @@ def _execute(code: str, client: BlockingKernelClient) -> IPythonOutput:
         if msg_type == "status" and msg_content["execution_state"] == "idle":
             break
 
-    if isinstance(content, IPythonError):
+    if isinstance(content, Exception):
         raise content
 
     return content
 
 
-def _parse_message(msg_type: str, content: dict) -> IPythonOutput | IPythonError:
+def _parse_message(msg_type: str, content: dict) -> IPythonOutput | Exception:
     """Convert a Jupyter iopub message into a structured output, or None to skip it."""
     if msg_type == "stream":
         return content.get("text")
@@ -162,6 +162,10 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | IPythonError
 
         for mime_type in ("image/png", "image/jpeg"):
             if mime_type in data:
+                return Exception(
+                    "Images are not currently supported by Claude Code. "
+                    "See https://github.com/anthropics/claude-code/issues/31208."
+                )
                 return ImageContent(
                     type="image",
                     data=data[mime_type],

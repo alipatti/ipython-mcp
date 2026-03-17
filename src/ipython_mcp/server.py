@@ -1,6 +1,7 @@
 import logging
 import os
-import sys
+import subprocess
+import shutil
 import tempfile
 import textwrap
 from collections.abc import AsyncIterator
@@ -137,16 +138,31 @@ def _parse_message(msg_type: str, content: dict) -> ContentBlock | None:
     return None
 
 
-def _find_python() -> str:
+def _git_root() -> Path | None:
+    cmd = ["git", "rev-parse", "--show-toplevel"]
+
+    try:
+        return Path(subprocess.check_output(cmd, text=True).strip())
+
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
+def _find_python() -> str | None:
+
+    path = os.environ.get("PATH") or ""
+
     if venv := os.environ.get("VIRTUAL_ENV"):
-        python = Path(venv) / "bin" / "python"
+        path = str(Path(venv) / "bin") + os.pathsep + path
 
-        if python.exists():
-            return str(python)
+    elif root := _git_root():
+        path = str(root / ".venv" / "bin") + os.pathsep + path
 
-    local_venv = Path.cwd() / ".venv" / "bin" / "python"
+    python = shutil.which("python3", path=path)
 
-    if local_venv.exists():
-        return str(local_venv)
+    logging.info(f"Using {python}")
 
-    return sys.executable
+    if not python:
+        raise EnvironmentError("no python3 found in current environment")
+
+    return python

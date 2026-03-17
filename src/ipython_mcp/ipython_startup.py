@@ -32,3 +32,6 @@ try:
 
 except ImportError:
     pass
+
+# remove evidence
+ip.run_line_magic("reset", "-f")

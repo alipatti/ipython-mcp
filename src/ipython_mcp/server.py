@@ -51,6 +51,12 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
         client.wait_for_ready()
         logging.info("Created kernel client")
 
+        _execute("%config IPython.pager = 'cat'", client)
+        logging.info("Disabled pager")
+
+        _execute("%config InteractiveShell.color_info = False\n%colors NoColor", client)
+        logging.info("Disabled coloring and syntax highlighting")
+
         _execute("%load_ext autoreload\n%autoreload 2", client)
         logging.info("Enabled autoreload")
 

@@ -1,5 +1,4 @@
 import asyncio
-import re
 from unittest.mock import MagicMock
 
 from mcp.types import ImageContent

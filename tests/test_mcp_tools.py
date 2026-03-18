@@ -128,6 +128,37 @@ def test_inspect_object_with_long_source(ctx):
 # --- matplotlib ---
 
 
+def make_plotnine_plot():
+    from plotnine import aes, geom_point, ggplot
+    from plotnine.data import mpg
+
+    return ggplot(mpg, aes("displ", "hwy")) + geom_point()
+
+
+def test_plotnine_png_matches_ipython(ctx):
+    import base64
+    import inspect
+    import textwrap
+    import matplotlib
+    import matplotlib.pyplot as plt
+
+    plt.switch_backend("agg")
+    matplotlib.rcParams["figure.dpi"] = 72
+    direct_png = make_plotnine_plot()._repr_mimebundle_()[0]["image/png"]
+
+    fn_source = textwrap.dedent(inspect.getsource(make_plotnine_plot))
+    ipy_code = fn_source + "\nmake_plotnine_plot()\n"
+
+    result = execute(ipy_code, ctx)
+
+    assert isinstance(result, ImageContent), "no image returned from ipython"
+
+    ipy_png = base64.b64decode(result.data)
+    assert len(ipy_png) > 0
+    assert len(direct_png) == len(ipy_png)
+    assert direct_png == ipy_png
+
+
 def make_plot():
     import matplotlib.pyplot as plt
 
@@ -145,7 +176,7 @@ def test_matplotlib_png_matches_ipython(ctx):
     import matplotlib.pyplot as plt
 
     plt.switch_backend("agg")
-    direct_png = print_figure(make_plot(), "png")
+    direct_png: bytes = print_figure(make_plot(), "png") # type: ignore
 
     fn_source = textwrap.dedent(inspect.getsource(make_plot))
     ipy_code = fn_source + "\nmake_plot()\n"
@@ -156,4 +187,5 @@ def test_matplotlib_png_matches_ipython(ctx):
 
     ipy_png = base64.b64decode(result.data)
     assert len(ipy_png) > 0
-    assert direct_png == ipy_png, "image returned from ipython doesn't match"
+    assert len(direct_png) == len(ipy_png)
+    assert direct_png == ipy_png

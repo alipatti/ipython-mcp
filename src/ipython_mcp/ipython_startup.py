@@ -29,6 +29,7 @@ try:
     ip.run_line_magic("matplotlib", "inline")
     matplotlib.use("Agg")
     bi.set_matplotlib_formats("png")
+    matplotlib.rcParams["figure.dpi"] = 72
 
 except ImportError:
     pass

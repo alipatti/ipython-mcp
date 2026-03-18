@@ -87,8 +87,12 @@ mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 def execute(code: str, ctx: Ctx) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
-    IPython cell magics are supported, e.g. %timeit.
-    See %quickref for a quickstart sheet."""
+    IPython cell magics are supported.
+
+    Text output will be retunred as a string.
+    Image output (e.g. from matplotlib or plotnine) will be returned as a PNG image.
+    If multiple renderables are created, will only return the most recent one.
+    """
     client = ctx.request_context.lifespan_context.client
     return _execute(code, client)
 

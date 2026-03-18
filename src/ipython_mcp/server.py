@@ -80,18 +80,30 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
             manager.shutdown_kernel()
 
 
-mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
+mcp = FastMCP(
+    "IPython MCP",
+    lifespan=app_lifespan,
+    instructions=(
+        "A persistent IPython kernel for executing Python code. "
+        "State (variables, imports, definitions) is shared across all tool calls. "
+        "Use `execute` to run code and capture output, `list_variables` to inspect "
+        "the current namespace, `inspect_object` to look up documentation, and "
+        "`reset` to clear the namespace between unrelated tasks."
+    ),
+)
 
 
 @mcp.tool(structured_output=False)
 def execute(code: str, ctx: Ctx) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
-    IPython cell magics are supported.
+    State is preserved between calls: variables, imports, and definitions from
+    prior executions remain available. IPython cell magics (e.g. %%time, %%bash)
+    are supported.
 
-    Text output will be retunred as a string.
-    Image output (e.g. from matplotlib or plotnine) will be returned as a PNG image.
-    If multiple renderables are created, will only return the most recent one.
+    Returns text output as a string, or a PNG image for graphical output
+    (e.g. matplotlib, plotnine). If multiple outputs are produced, only the
+    last one is returned. Raises an error if execution raises an exception.
     """
     client = ctx.request_context.lifespan_context.client
     return _execute(code, client)
@@ -99,7 +111,11 @@ def execute(code: str, ctx: Ctx) -> IPythonOutput:
 
 @mcp.tool()
 def list_variables(ctx: Ctx) -> list[str]:
-    """List all variables in the current kernel namespace."""
+    """List all variable names currently defined in the IPython kernel namespace.
+
+    Returns a sorted list of variable names. Useful for inspecting kernel state
+    before deciding what to execute or inspect next.
+    """
     client = ctx.request_context.lifespan_context.client
 
     result = _execute("%who_ls", client)
@@ -114,10 +130,12 @@ def inspect_object(
     ctx: Ctx,
     include_source_code: bool = False,
 ) -> str:
-    """Get the docstring, signature, and metadata of an object in the namespace.
+    """Get the docstring, type, signature, and metadata of an object in the kernel namespace.
 
-    Set ``include_source_code=True`` to also retrieve the full source code, if available
-    (equivalent to ``??obj``)."""
+    The object must already be defined in the kernel (via a prior ``execute`` call).
+    Set ``include_source_code=True`` to also retrieve the full source code when
+    available (equivalent to IPython's ``??obj`` syntax).
+    """
     client = ctx.request_context.lifespan_context.client
 
     magic = "%pinfo2" if include_source_code else "%pinfo"
@@ -129,7 +147,11 @@ def inspect_object(
 
 @mcp.tool()
 def reset(ctx: Ctx) -> Literal[True]:
-    """Reset the kernel namespace using the %reset magic."""
+    """Clear all variables and free memory in the IPython kernel namespace.
+
+    Equivalent to running ``%reset -f`` followed by garbage collection. Use this
+    to start fresh between unrelated tasks or when memory usage is a concern.
+    """
     execute("%reset -f\nimport gc\ngc.collect()", ctx)
     return True
 

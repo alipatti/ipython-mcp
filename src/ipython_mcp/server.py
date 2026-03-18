@@ -29,6 +29,9 @@ class AppContext:
     client: BlockingKernelClient
 
 
+type Ctx = Context[ServerSession, AppContext]
+
+
 class IPythonError(Exception):
     def __init__(self, name: str, value: str, traceback: list[str]) -> None:
         super().__init__(f"{name}: {value}\n\n{'\n'.join(traceback)}")
@@ -80,8 +83,8 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 mcp = FastMCP("IPython MCP", lifespan=app_lifespan)
 
 
-@mcp.tool()
-def execute(code: str, ctx: Context[ServerSession, AppContext]) -> IPythonOutput:
+@mcp.tool(structured_output=False)
+def execute(code: str, ctx: Ctx) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
     IPython cell magics are supported, e.g. %timeit.
@@ -91,7 +94,7 @@ def execute(code: str, ctx: Context[ServerSession, AppContext]) -> IPythonOutput
 
 
 @mcp.tool()
-def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
+def list_variables(ctx: Ctx) -> list[str]:
     """List all variables in the current kernel namespace."""
     client = ctx.request_context.lifespan_context.client
 
@@ -104,7 +107,7 @@ def list_variables(ctx: Context[ServerSession, AppContext]) -> list[str]:
 @mcp.tool()
 def inspect_object(
     object_name: str,
-    ctx: Context[ServerSession, AppContext],
+    ctx: Ctx,
     include_source_code: bool = False,
 ) -> str:
     """Get the docstring, signature, and metadata of an object in the namespace.
@@ -121,7 +124,7 @@ def inspect_object(
 
 
 @mcp.tool()
-def reset(ctx: Context[ServerSession, AppContext]) -> Literal[True]:
+def reset(ctx: Ctx) -> Literal[True]:
     """Reset the kernel namespace using the %reset magic."""
     execute("%reset -f\nimport gc\ngc.collect()", ctx)
     return True
@@ -162,10 +165,6 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | Exception:
 
         for mime_type in ("image/png", "image/jpeg"):
             if mime_type in data:
-                return Exception(
-                    "Images are not currently supported by Claude Code. "
-                    "See https://github.com/anthropics/claude-code/issues/31208."
-                )
                 return ImageContent(
                     type="image",
                     data=data[mime_type],

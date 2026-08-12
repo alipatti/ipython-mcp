@@ -3,8 +3,8 @@ from __future__ import annotations
 import ast
 import logging
 import os
-import subprocess
 import shutil
+import subprocess
 import tempfile
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -97,9 +97,11 @@ def execute(code: str, ctx: Context) -> IPythonOutput:
     prior executions remain available. IPython cell magics (e.g. %%time, %%bash)
     are supported.
 
-    Returns text output as a string, or a PNG image for graphical output
-    (e.g. matplotlib, plotnine). If multiple outputs are produced, only the
-    last one is returned. Raises an error if execution raises an exception.
+    The final statement in ``code`` is returned from the tool call. Text output is
+    returned as a string. Graphical output is returned as an image.
+
+    Plots and images are returned inline in the tool result and are visible
+    to the user as soon as `execute` returns. Do not save figures unless explicitly asked -- simply make the figure the final statement of the cell and it will be returned and displayed to both you (the agent) and the user.
     """
     client = ctx.request_context.lifespan_context.client
     return _execute(code, client)
@@ -227,6 +229,6 @@ def _find_python() -> str | None:
     logging.info(f"Using {python}")
 
     if not python:
-        raise EnvironmentError("no python3 found in current environment")
+        raise OSError("no python3 found in current environment")
 
     return python

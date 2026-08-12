@@ -29,15 +29,31 @@ class AppContext:
 
 
 class IPythonError(Exception):
-    def __init__(self, name: str, value: str, traceback: list[str]) -> None:
-        super().__init__(f"{name}: {value}\n\n{'\n'.join(traceback)}")
+    def __init__(
+        self,
+        name: str,
+        value: str,
+        traceback: list[str],
+        preceding_output: str = "",
+    ) -> None:
+        message = f"{name}: {value}\n\n{'\n'.join(traceback)}"
+
+        if preceding_output:
+            message = f"output before error:\n{preceding_output}\n\n{message}"
+
+        super().__init__(message)
 
     @classmethod
-    def from_content(cls, content: dict) -> IPythonError:
-        return cls(content["ename"], content["evalue"], content["traceback"])
+    def from_content(cls, content: dict, preceding_output: str = "") -> IPythonError:
+        return cls(
+            content["ename"],
+            content["evalue"],
+            content["traceback"],
+            preceding_output,
+        )
 
 
-type IPythonOutput = str | ImageContent | None
+type IPythonOutput = str | ImageContent
 
 
 @asynccontextmanager
@@ -90,18 +106,26 @@ server = FastMCP(
 
 
 @server.tool(structured_output=False)
-def execute(code: str, ctx: Context) -> IPythonOutput:
+def execute(code: str, ctx: Context) -> list[IPythonOutput]:
     """Execute Python code in a persistent IPython kernel and return the output.
 
     State is preserved between calls: variables, imports, and definitions from
     prior executions remain available. IPython cell magics (e.g. %%time, %%bash)
     are supported.
 
-    The final statement in ``code`` is returned from the tool call. Text output is
-    returned as a string. Graphical output is returned as an image.
+    Every output the cell produces is returned, in order: anything printed to
+    stdout or stderr, anything displayed, and the value of the final statement.
+    Text output is returned as a string, graphical output as an image. If the
+    cell raises, execution stops there and the traceback is returned as an error.
 
     Plots and images are returned inline in the tool result and are visible
     to the user as soon as `execute` returns. Do not save figures unless explicitly asked -- simply make the figure the final statement of the cell and it will be returned and displayed to both you (the agent) and the user.
+
+    To show more than one figure from a single cell, call `display(fig)` on each
+    figure as you build it. Each displayed figure is returned in order, interleaved
+    with any surrounding text output, so a single cell can produce a whole series of
+    plots. Only the final statement is shown automatically; every other figure needs
+    an explicit `display()` call.
     """
     client = ctx.request_context.lifespan_context.client
     return _execute(code, client)
@@ -116,7 +140,7 @@ def list_variables(ctx: Context) -> list[str]:
     """
     client = ctx.request_context.lifespan_context.client
 
-    result = _execute("%who_ls", client)
+    result = _execute("%who_ls", client)[-1]
     assert isinstance(result, str)
 
     return ast.literal_eval(result)
@@ -137,7 +161,8 @@ def inspect_object(
     client = ctx.request_context.lifespan_context.client
 
     magic = "%pinfo2" if include_source_code else "%pinfo"
-    result = _execute(f"{magic} {object_name}", client)
+
+    result = _execute(f"{magic} {object_name}", client)[-1]
     assert isinstance(result, str)
 
     return result
@@ -154,10 +179,11 @@ def reset(ctx: Context) -> Literal[True]:
     return True
 
 
-def _execute(code: str, client: BlockingKernelClient) -> IPythonOutput:
+def _execute(code: str, client: BlockingKernelClient) -> list[IPythonOutput]:
     client.execute(code)
 
-    content = None
+    outputs: list[IPythonOutput] = []
+    error: dict | None = None
 
     while True:
         msg = client.get_iopub_msg()
@@ -167,22 +193,30 @@ def _execute(code: str, client: BlockingKernelClient) -> IPythonOutput:
 
         logging.debug(f"Received message:\n{pformat(msg_content)}")
 
-        if output := _parse_message(msg_type, msg_content):
-            content = output
+        # once the cell has errored, drain the channel without collecting more
+        # output so the next execution starts from a clean iopub queue
+        if error is None:
+            if msg_type == "error":
+                error = msg_content
+
+            elif (output := _parse_message(msg_type, msg_content)) is not None:
+                outputs.append(output)
 
         if msg_type == "status" and msg_content["execution_state"] == "idle":
             break
 
-    if isinstance(content, Exception):
-        raise content
+    if error is not None:
+        text = "\n".join(o for o in outputs if isinstance(o, str))
+        raise IPythonError.from_content(error, text)
 
-    return content
+    return outputs
 
 
-def _parse_message(msg_type: str, content: dict) -> IPythonOutput | Exception:
+def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
     """Convert a Jupyter iopub message into a structured output, or None to skip it."""
     if msg_type == "stream":
-        return content.get("text")
+        text = content["text"]
+        return f"stderr:\n{text}" if content["name"] == "stderr" else text
 
     if msg_type in ("execute_result", "display_data"):
         data = content.get("data", {})
@@ -195,11 +229,7 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | Exception:
                     mimeType=mime_type,
                 )
 
-        if text := data.get("text/plain"):
-            return text
-
-    if msg_type == "error":
-        return IPythonError.from_content(content)
+        return data.get("text/plain")
 
     return None
 

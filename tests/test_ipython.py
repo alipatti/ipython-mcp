@@ -1,8 +1,8 @@
 import asyncio
 from unittest.mock import MagicMock
 
-from mcp.types import ImageContent
 import pytest
+from mcp.types import ImageContent
 
 from repl_mcp.ipython import (
     IPythonError,
@@ -33,13 +33,30 @@ def ctx():
 
 
 def test_execute_expression(ctx):
-    result = execute("1 + 1", ctx)
-    assert "2" == result
+    """Return the value of the final statement."""
+    assert execute("1 + 1", ctx) == ["2"]
 
 
 def test_execute_print(ctx):
-    result = execute('print("hello world")', ctx)
-    assert "hello world" in result
+    """Capture stdout."""
+    assert execute('print("hello world")', ctx) == ["hello world\n"]
+
+
+def test_execute_no_output(ctx):
+    """Return nothing for a cell that produces no output."""
+    assert execute("x = 1", ctx) == []
+
+
+def test_execute_print_and_expression(ctx):
+    """Keep printed output alongside the final statement's value."""
+    result = execute('print("hello")\n41 + 1', ctx)
+    assert result == ["hello\n", "42"]
+
+
+def test_execute_stderr_is_labelled(ctx):
+    """Distinguish stderr from stdout."""
+    result = execute('import sys\nsys.stderr.write("uh oh")', ctx)
+    assert "stderr:\nuh oh" in result
 
 
 def test_execute_error(ctx):
@@ -52,23 +69,38 @@ def test_execute_error_with_trailing_code(ctx):
         execute("raise ValueError('oops')\nprint('after error')", ctx)
 
 
+def test_execute_error_keeps_preceding_output(ctx):
+    """Report output produced before the error alongside the traceback."""
+    with pytest.raises(IPythonError, match="before the crash"):
+        execute("print('before the crash')\nraise ValueError('oops')", ctx)
+
+
+def test_execute_after_error_is_clean(ctx):
+    """Leave the iopub queue drained so the next execution is unaffected."""
+    with pytest.raises(IPythonError):
+        execute("raise ValueError('oops')", ctx)
+
+    assert execute("'still here'", ctx) == ["'still here'"]
+
+
 def test_execute_multiline(ctx):
-    result = execute("x = 5\ny = 3\nx + y", ctx)
-    assert result == "8"
+    assert execute("x = 5\ny = 3\nx + y", ctx) == ["8"]
 
 
 def test_execute_multiple_outputs(ctx):
+    """Return every displayed output, in order."""
     result = execute(
         "from IPython.display import display\ndisplay('hello')\ndisplay('world')", ctx
     )
 
-    assert result == "'world'"  # only the most recent (text/plain repr)
+    assert result == ["'hello'", "'world'"]
 
 
 # --- list_variables ---
 
 
 def test_list_variables_returns_list(ctx):
+    """Return a list even when the namespace is empty."""
     result = list_variables(ctx)
     assert isinstance(result, list)
 
@@ -128,6 +160,27 @@ def test_inspect_object_with_long_source(ctx):
 # --- matplotlib ---
 
 
+def only_image(outputs: list) -> ImageContent:
+    """Pull the single image out of a cell's outputs."""
+    images = [o for o in outputs if isinstance(o, ImageContent)]
+    assert len(images) == 1, f"expected one image, got outputs: {outputs}"
+
+    return images[0]
+
+
+def test_display_error_is_reported(ctx):
+    """Surface a traceback raised while formatting the final statement."""
+    code = (
+        "class Boom:\n"
+        "    def _repr_png_(self):\n"
+        "        raise RuntimeError('cannot render')\n"
+        "Boom()"
+    )
+
+    with pytest.raises(IPythonError, match="cannot render"):
+        execute(code, ctx)
+
+
 def make_plotnine_plot():
     from plotnine import aes, geom_point, ggplot
     from plotnine.data import mpg
@@ -139,6 +192,7 @@ def test_plotnine_png_matches_ipython(ctx):
     import base64
     import inspect
     import textwrap
+
     import matplotlib
     import matplotlib.pyplot as plt
 
@@ -149,11 +203,9 @@ def test_plotnine_png_matches_ipython(ctx):
     fn_source = textwrap.dedent(inspect.getsource(make_plotnine_plot))
     ipy_code = fn_source + "\nmake_plotnine_plot()\n"
 
-    result = execute(ipy_code, ctx)
+    image = only_image(execute(ipy_code, ctx))
 
-    assert isinstance(result, ImageContent), "no image returned from ipython"
-
-    ipy_png = base64.b64decode(result.data)
+    ipy_png = base64.b64decode(image.data)
     assert len(ipy_png) > 0
     assert len(direct_png) == len(ipy_png)
     assert direct_png == ipy_png
@@ -172,20 +224,19 @@ def test_matplotlib_png_matches_ipython(ctx):
     import base64
     import inspect
     import textwrap
-    from IPython.core.pylabtools import print_figure
+
     import matplotlib.pyplot as plt
+    from IPython.core.pylabtools import print_figure
 
     plt.switch_backend("agg")
-    direct_png: bytes = print_figure(make_plot(), "png") # type: ignore
+    direct_png: bytes = print_figure(make_plot(), "png")  # type: ignore
 
     fn_source = textwrap.dedent(inspect.getsource(make_plot))
     ipy_code = fn_source + "\nmake_plot()\n"
 
-    result = execute(ipy_code, ctx)
+    image = only_image(execute(ipy_code, ctx))
 
-    assert isinstance(result, ImageContent), "no image returned from ipython"
-
-    ipy_png = base64.b64decode(result.data)
+    ipy_png = base64.b64decode(image.data)
     assert len(ipy_png) > 0
     assert len(direct_png) == len(ipy_png)
     assert direct_png == ipy_png

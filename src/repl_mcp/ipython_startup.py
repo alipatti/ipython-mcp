@@ -1,5 +1,5 @@
-from IPython.core.getipython import get_ipython
 import IPython.core.page
+from IPython.core.getipython import get_ipython
 
 ip = get_ipython()
 

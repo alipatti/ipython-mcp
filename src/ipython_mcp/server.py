@@ -17,7 +17,6 @@ from jupyter_client.blocking.client import BlockingKernelClient
 from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import KernelManager
 from mcp.server.fastmcp import Context, FastMCP
-from mcp.server.session import ServerSession
 from mcp.types import ImageContent
 
 # logging.basicConfig(level=logging.DEBUG)
@@ -27,9 +26,6 @@ from mcp.types import ImageContent
 class AppContext:
     manager: KernelManager
     client: BlockingKernelClient
-
-
-type Ctx = Context[ServerSession, AppContext]
 
 
 class IPythonError(Exception):
@@ -94,7 +90,7 @@ mcp = FastMCP(
 
 
 @mcp.tool(structured_output=False)
-def execute(code: str, ctx: Ctx) -> IPythonOutput:
+def execute(code: str, ctx: Context) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
     State is preserved between calls: variables, imports, and definitions from
@@ -110,7 +106,7 @@ def execute(code: str, ctx: Ctx) -> IPythonOutput:
 
 
 @mcp.tool()
-def list_variables(ctx: Ctx) -> list[str]:
+def list_variables(ctx: Context) -> list[str]:
     """List all variable names currently defined in the IPython kernel namespace.
 
     Returns a sorted list of variable names. Useful for inspecting kernel state
@@ -127,7 +123,7 @@ def list_variables(ctx: Ctx) -> list[str]:
 @mcp.tool()
 def inspect_object(
     object_name: str,
-    ctx: Ctx,
+    ctx: Context,
     include_source_code: bool = False,
 ) -> str:
     """Get the docstring, type, signature, and metadata of an object in the kernel namespace.
@@ -146,7 +142,7 @@ def inspect_object(
 
 
 @mcp.tool()
-def reset(ctx: Ctx) -> Literal[True]:
+def reset(ctx: Context) -> Literal[True]:
     """Clear all variables and free memory in the IPython kernel namespace.
 
     Equivalent to running ``%reset -f`` followed by garbage collection. Use this

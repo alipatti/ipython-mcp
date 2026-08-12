@@ -6,7 +6,7 @@ import os
 import subprocess
 import shutil
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,7 +45,7 @@ type IPythonOutput = str | ImageContent | None
 
 
 @asynccontextmanager
-async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
+async def app_lifespan(server: FastMCP) -> AsyncGenerator[AppContext]:
     python = _find_python()
     logging.info(f"Using Python: {python}")
 

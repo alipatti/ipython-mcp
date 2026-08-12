@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "ipython-mcp": {
+    "ipython": {
       "command": "uv",
-      "args": ["run", "-m", "ipython_mcp"],
+      "args": ["run", "-m", "repl_mcp", "ipython"],
       "cwd": "/Users/ali/projects/ipython-mcp"
     }
   }

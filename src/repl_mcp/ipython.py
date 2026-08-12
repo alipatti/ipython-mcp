@@ -76,7 +76,7 @@ async def app_lifespan(server: FastMCP) -> AsyncGenerator[AppContext]:
             manager.shutdown_kernel()
 
 
-mcp = FastMCP(
+server = FastMCP(
     "IPython MCP",
     lifespan=app_lifespan,
     instructions=(
@@ -89,7 +89,7 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool(structured_output=False)
+@server.tool(structured_output=False)
 def execute(code: str, ctx: Context) -> IPythonOutput:
     """Execute Python code in a persistent IPython kernel and return the output.
 
@@ -107,7 +107,7 @@ def execute(code: str, ctx: Context) -> IPythonOutput:
     return _execute(code, client)
 
 
-@mcp.tool()
+@server.tool()
 def list_variables(ctx: Context) -> list[str]:
     """List all variable names currently defined in the IPython kernel namespace.
 
@@ -122,7 +122,7 @@ def list_variables(ctx: Context) -> list[str]:
     return ast.literal_eval(result)
 
 
-@mcp.tool()
+@server.tool()
 def inspect_object(
     object_name: str,
     ctx: Context,
@@ -143,7 +143,7 @@ def inspect_object(
     return result
 
 
-@mcp.tool()
+@server.tool()
 def reset(ctx: Context) -> Literal[True]:
     """Clear all variables and free memory in the IPython kernel namespace.
 

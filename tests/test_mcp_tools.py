@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 from mcp.types import ImageContent
 import pytest
 
-from ipython_mcp.server import (
+from repl_mcp.ipython import (
     IPythonError,
     app_lifespan,
     execute,

@@ -1,5 +1,5 @@
 [project]
-name = "ipython-mcp"
+name = "repl-mcp"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -12,7 +12,11 @@ dependencies = [
     "jupyter-client>=8.8.0",
     "mcp>=1.26.0",
     "matplotlib>=3.10.8",
+    "cyclopts>=3.0.0",
 ]
+
+[project.scripts]
+repl-mcp = "repl_mcp.__main__:app"
 
 [build-system]
 requires = ["uv_build>=0.10.8,<0.11.0"]

@@ -3,8 +3,6 @@ from __future__ import annotations
 import ast
 import logging
 import os
-import shutil
-import subprocess
 import tempfile
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -58,19 +56,32 @@ type IPythonOutput = str | ImageContent
 
 @asynccontextmanager
 async def app_lifespan(server: FastMCP) -> AsyncGenerator[AppContext]:
-    python = _find_python()
-    logging.info(f"Using Python: {python}")
+    project_root = _find_project_root()
+    logging.info(f"Using project: {project_root}")
 
-    spec = KernelSpec(
-        argv=[python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+    # run inside the target project's own environment (same lockfile, same
+    # packages) with ipykernel layered on top ephemerally, so we don't need
+    # ipykernel installed in the user's venv
+    manager: KernelManager = KernelManager()
+    manager._kernel_spec = KernelSpec(
+        argv=[
+            "uv",
+            "run",
+            "--project",
+            str(project_root),
+            "--with",
+            "ipykernel",
+            "python",
+            "-m",
+            "ipykernel_launcher",
+            "-f",
+            "{connection_file}",
+        ],
         display_name="ipython-mcp",
         language="python",
     )
 
     with tempfile.TemporaryDirectory() as ipython_dir:
-        manager: KernelManager = KernelManager()
-        manager._kernel_spec = spec
-
         manager.start_kernel(env={**os.environ, "IPYTHONDIR": ipython_dir})
         logging.info("Launched kernel")
 
@@ -234,31 +245,11 @@ def _parse_message(msg_type: str, content: dict) -> IPythonOutput | None:
     return None
 
 
-def _git_root() -> Path | None:
-    cmd = ["git", "rev-parse", "--show-toplevel"]
-
-    try:
-        return Path(subprocess.check_output(cmd, text=True).strip())
-
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return None
+def _find_project_root() -> Path:
+    for directory in (cwd := Path.cwd()), *cwd.parents:
+        if (directory / "pyproject.toml").exists():
+            logging.info(f"using {directory} as project root")
+            return directory
 
 
-def _find_python() -> str | None:
-
-    path = os.environ.get("PATH") or ""
-
-    if venv := os.environ.get("VIRTUAL_ENV"):
-        path = str(Path(venv) / "bin") + os.pathsep + path
-
-    elif root := _git_root():
-        path = str(root / ".venv" / "bin") + os.pathsep + path
-
-    python = shutil.which("python3", path=path)
-
-    logging.info(f"Using {python}")
-
-    if not python:
-        raise OSError("no python3 found in current environment")
-
-    return python
+    raise OSError(f"no pyproject.toml found in {cwd} or any parent directory")
